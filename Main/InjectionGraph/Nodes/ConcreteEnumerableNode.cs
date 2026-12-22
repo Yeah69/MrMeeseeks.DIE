@@ -141,11 +141,10 @@ internal closed class ConcreteEnumerableNodeBase : ConcreteNodeBase
         ConcreteEnumerableNodeData data,
 
         // dependencies
-        TypeNodeManager typeNodeManager,
-        Func<IConcreteNode, TypeNode, TypeEdge> typeEdgeFactory)
+        TypeEdge.Factory typeEdgeFactory)
     {
         Data = data;
-        _innerEdgeLazy = new(() => typeEdgeFactory(this, typeNodeManager.GetOrAddNode(data.MaybeWrappedItemType)));
+        _innerEdgeLazy = new(() => typeEdgeFactory.Create(this, data.MaybeWrappedItemType));
     }
 
     internal TypeEdge InnerEdge => _innerEdgeLazy.Value;
@@ -208,12 +207,13 @@ internal sealed class ConcreteEnumerableNode(
     ConcreteEnumerableNodeData data,
 
     // dependencies
-    TypeNodeManager typeNodeManager,
-    Func<IConcreteNode, TypeNode, TypeEdge> typeEdgeFactory)
-    : ConcreteEnumerableNodeBase(data, typeNodeManager, typeEdgeFactory)
+    TypeEdge.Factory typeEdgeFactory)
+    : ConcreteEnumerableNodeBase(data, typeEdgeFactory)
 {
     public override bool Equals(object? obj) => 
         obj is ConcreteEnumerableNode && base.Equals(obj);
+    public override int GetHashCode() => 
+        base.GetHashCode();
 }
 
 internal sealed class ConcreteAsyncEnumerableNode(
@@ -221,10 +221,11 @@ internal sealed class ConcreteAsyncEnumerableNode(
     ConcreteEnumerableNodeData data,
 
     // dependencies
-    TypeNodeManager typeNodeManager,
-    Func<IConcreteNode, TypeNode, TypeEdge> typeEdgeFactory) 
-    : ConcreteEnumerableNodeBase(data, typeNodeManager, typeEdgeFactory)
+    TypeEdge.Factory typeEdgeFactory) 
+    : ConcreteEnumerableNodeBase(data, typeEdgeFactory)
 {
     public override bool Equals(object? obj) => 
         obj is ConcreteAsyncEnumerableNode && base.Equals(obj);
+    public override int GetHashCode() => 
+        base.GetHashCode();
 }

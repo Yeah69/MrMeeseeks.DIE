@@ -109,7 +109,13 @@ internal sealed class ScopeNodeBaseCodeGenerator(
                     ? ""
                     : "await ";
                 code.AppendLine(newContextAssignment);
-                code.AppendLine($"return {await}{containerReference}.{functionUtility.GenerateFunctionCall(innerFunction, doScopedInstance: true, doScopeRoot: false)};");
+                var typeParametersForCall = scopeRoot.TypeNode.Type switch
+                {
+                    INamedTypeSymbol { TypeArguments: var typeArguments } when typeArguments.All(x => x is ITypeParameterSymbol) => 
+                        typeArguments.OfType<ITypeParameterSymbol>().ToImmutableArray(),
+                    _ => []
+                };
+                code.AppendLine($"return {await}{containerReference}.{functionUtility.GenerateFunctionCall(innerFunction, typeParametersForCall, doScopedInstance: true, doScopeRoot: false)};");
         
                 code.AppendLine("}");
             }
@@ -176,7 +182,7 @@ internal sealed class ScopeNodeBaseCodeGenerator(
                 code.AppendLine($"if(!{objectFullName}.{nameof(ReferenceEquals)}({scopedInstanceFieldReference}, {Constants.NullKeyword}))");
                 code.AppendLine($"return {scopedInstanceFieldReference};");
                     
-                code.AppendLine($"{Constants.ThisKeyword}.{scopedInstanceFieldReference} = {await}{containerReference}.{functionUtility.GenerateFunctionCall(innerFunction, doScopedInstance: false, doScopeRoot: false)};");
+                code.AppendLine($"{Constants.ThisKeyword}.{scopedInstanceFieldReference} = {await}{containerReference}.{functionUtility.GenerateFunctionCall(innerFunction, outerFunction.TypeParameters, doScopedInstance: false, doScopeRoot: false)};");
 
                 code.AppendLine("}");
                 code.AppendLine("finally");
@@ -226,42 +232,36 @@ internal sealed class ScopeNodeBaseCodeGenerator(
 
             var (scopeNode, calledFunction) = GetScopeNodeAndFunction();
 
-            if (value.ScopeRootTypeTypeEdge is { Target: var scopeRootTypeNode, Source: var source })
+            if (value.ScopeRootTypeTypeEdge is { Target: var scopeRootTypeNode, Source: var source } typeTypeEdge)
             {
-                var rootReference = injectionNodeGenerator.CallFunctionOrGenerateForInjectionNode(code, scopeRootTypeNode, source: source, sync: sync);
+                var rootReference = injectionNodeGenerator.CallFunctionOrGenerateForInjectionNode(code, scopeRootTypeNode, edge: typeTypeEdge, source: source, sync: sync, originalType: scopeRootTypeNode.Type);
                 var await = !sync ? "await " : "";
                 code.AppendLine($"{rootReference}.{ScopeNodeToContainerPropertyReference[scopeNode]} = ({containerInfo.FullName}) {contextGenerator.ParameterName}.{contextGenerator.ContainerNodePropertyName};");
-                code.AppendLine($"return {await}{rootReference}.{functionUtility.GenerateFunctionCall(calledFunction, doScopedInstance: true, doScopeRoot: true)};");
+                code.AppendLine($"return {await}{rootReference}.{functionUtility.GenerateFunctionCall(calledFunction, typeTypeEdge, doScopedInstance: true, doScopeRoot: true)};");
             }
             else
             {
                 var await = !sync ? "await " : "";
-                switch (rootContext)
+                var typeParametersForCall = rootNode.Type switch
                 {
-                    case ScopeNodeContext.TransientScope { TransientScopeName: var transientScopeName }:
-                    {
-                        var transientScopeReference = referenceGenerator.Generate("transientScope");
-                        code.AppendLine(
-                            $$"""
-                              {{transientScopeName}} {{transientScopeReference}} = new {{transientScopeName}}() { {{ScopeNodeToContainerPropertyReference[scopeNode]}} = ({{containerInfo.FullName}}) {{contextGenerator.ParameterName}}.{{contextGenerator.ContainerNodePropertyName}} };
-                              return {{await}}{{transientScopeReference}}.{{functionUtility.GenerateFunctionCall(calledFunction, doScopedInstance: true, doScopeRoot: true)}};
-                              """);
-                        break;
-                    }
-                    case ScopeNodeContext.Scope { ScopeName: var scopeName }:
-                    {
-                        var scopeReference = referenceGenerator.Generate("scope");
-                        code.AppendLine(
-                            $$"""
-                              {{scopeName}} {{scopeReference}} = new {{scopeName}}() { {{ScopeNodeToContainerPropertyReference[scopeNode]}} = ({{containerInfo.FullName}}) {{contextGenerator.ParameterName}}.{{contextGenerator.ContainerNodePropertyName}} };
-                              return {{await}}{{scopeReference}}.{{functionUtility.GenerateFunctionCall(calledFunction, doScopedInstance: true, doScopeRoot: true)}};
-                              """);
-                        break;
-                    }
-                    default:
-                        throw new ArgumentException($"Parameter should be either {nameof(ScopeNodeContext.TransientScope)} or {nameof(ScopeNodeContext.Scope)} here, but is {rootContext.GetType().FullName}", nameof(rootContext));
-                        
-                }
+                    INamedTypeSymbol { TypeArguments: var typeArguments } when typeArguments.All(x => x is ITypeParameterSymbol) => 
+                        typeArguments.OfType<ITypeParameterSymbol>().ToImmutableArray(),
+                    _ => []
+                };
+
+                var (className, reference) = rootContext switch
+                {
+                    ScopeNodeContext.TransientScope { TransientScopeName: var transientScopeName } => (transientScopeName, referenceGenerator.Generate("transientScope")),
+                    ScopeNodeContext.Scope { ScopeName: var scopeName } => (scopeName, referenceGenerator.Generate("scope")),
+                    _ => throw new ArgumentException(
+                        $"Parameter should be either {nameof(ScopeNodeContext.TransientScope)} or {nameof(ScopeNodeContext.Scope)} here, but is {rootContext.GetType().FullName}",
+                        nameof(rootContext))
+                };
+                code.AppendLine(
+                    $$"""
+                      {{className}} {{reference}} = new {{className}}() { {{ScopeNodeToContainerPropertyReference[scopeNode]}} = ({{containerInfo.FullName}}) {{contextGenerator.ParameterName}}.{{contextGenerator.ContainerNodePropertyName}} };
+                      return {{await}}{{reference}}.{{functionUtility.GenerateFunctionCall(calledFunction, typeParametersForCall, doScopedInstance: true, doScopeRoot: true)}};
+                      """);
             }
             
             code.AppendLine("}");
@@ -354,7 +354,7 @@ internal sealed class ScopeNodeBaseCodeGenerator(
             var await = sync
                 ? ""
                 : "await ";
-            return $"return {await}(({castType}) {contextGenerator.ParameterName}.{contextProperty}).{functionUtility.GenerateFunctionCall(calledFunction, doScopedInstance: true, doScopeRoot: true)};";
+            return $"return {await}(({castType}) {contextGenerator.ParameterName}.{contextProperty}).{functionUtility.GenerateFunctionCall(calledFunction, calledFunction.TypeParameters, doScopedInstance: true, doScopeRoot: true)};";
         }
     }
 }

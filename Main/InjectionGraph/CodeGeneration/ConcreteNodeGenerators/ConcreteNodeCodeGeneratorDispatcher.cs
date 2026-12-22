@@ -27,7 +27,7 @@ internal sealed class ConcreteNodeCodeGeneratorDispatcher(
     WellKnownTypes wellKnownTypes)
     : IScopeInstance
 {
-    internal string GenerateForInjectionNode(StringBuilder code, TypeNode node, bool sync)
+    internal string GenerateForInjectionNode(StringBuilder code, TypeNode node, ITypeTargetingEdge incomingTypeTargetingEdge, bool sync)
     {
         var edgeAndTargets = node.OutgoingConcreteEdges
             .Where(e => sync && e is ConcreteSyncEdge 
@@ -106,19 +106,22 @@ internal sealed class ConcreteNodeCodeGeneratorDispatcher(
 
         string GenerateSwitchBodyTaskNodeCase(ConcreteTaskNode taskNode, string? maybeReference)
         {
-            if (GetSyncToAsyncForTaskNodeCase(taskNode) is not var (asyncFunction, asyncReturnType))
+            var outerIsTaskWrapper = CustomSymbolEqualityComparer.Default.Equals(node.Type.OriginalDefinition, wellKnownTypes.Task1)
+                                     || CustomSymbolEqualityComparer.Default.Equals(node.Type.OriginalDefinition, wellKnownTypes.ValueTask1);
+
+            if (outerIsTaskWrapper || GetSyncToAsyncForTaskNodeCase(taskNode) is not var (asyncFunction, asyncReturnType))
                 return taskNodeCodeGenerator.Generate(code, node, taskNode, sync: sync, reference: maybeReference);
             
             var innerIsValueTask = CustomSymbolEqualityComparer.Default.Equals(asyncReturnType.OriginalDefinition, wellKnownTypes.ValueTask1);
             var outerIsValueTask = CustomSymbolEqualityComparer.Default.Equals(node.Type.OriginalDefinition, wellKnownTypes.ValueTask1);
 
-            var innerReference = CallFunction(asyncFunction, prefix: asyncReturnType.FullName(), await: false, maybeReference);
+            var innerReference = CallFunction(asyncFunction, taskNode.InnerEdge, await: false, maybeReference);
             
             if (innerIsValueTask == outerIsValueTask)
                 return innerReference;
             
             var outerReference = maybeReference ?? referenceGenerator.Generate(node.Type);
-            var outerFullName = node.Type.FullName();
+            var outerFullName = incomingTypeTargetingEdge.GetReturnedTypeForCall(asyncFunction).FullName();
 
             var assignedValue = outerIsValueTask && !innerIsValueTask
                 ? $"new {outerFullName}({innerReference})"
@@ -128,22 +131,33 @@ internal sealed class ConcreteNodeCodeGeneratorDispatcher(
             return outerReference;
         }
 
-        (ITypeNodeFunction Function, ITypeSymbol ReturnType)? GetSyncToAsyncForTaskNodeCase(ConcreteTaskNode taskNode) =>
-            sync && taskNode is { InnerEdge.TargetAsNode: TypeNode { AsyncFunction: { AsyncReturnType: { } asyncReturnType } asyncFunction } }
-                ? (asyncFunction, asyncReturnType)
-                : null;
+        (ITypeNodeFunction Function, ITypeSymbol ReturnType)? GetSyncToAsyncForTaskNodeCase(ConcreteTaskNode taskNode)
+        {
+            if (!sync) return null;
+
+            if (taskNode.InnerEdge.TargetAsNode is not TypeNode { AsyncFunction: { AsyncReturnType: { } asyncReturnType } asyncFunction } innerTypeNode)
+                return null;
+            
+            var innerIsTaskWrapper = CustomSymbolEqualityComparer.Default.Equals(innerTypeNode.Type.OriginalDefinition, wellKnownTypes.Task1)
+                                     || CustomSymbolEqualityComparer.Default.Equals(innerTypeNode.Type.OriginalDefinition, wellKnownTypes.ValueTask1);
+
+            if (innerIsTaskWrapper)
+                return null;
+            
+            return (asyncFunction, asyncReturnType);
+        }
 
         string GenerateSwitchBodyAsyncEnumerableNodeCase(ConcreteAsyncEnumerableNode asyncEnumerableNode, string? maybeReference) =>
-            GetSyncToAsyncForAsyncEnumerableNodeCase() is var (asyncFunction, asyncReturnType)
-                ? CallFunction(asyncFunction, asyncReturnType.FullName(), await: false, maybeReference)
+            GetSyncToAsyncForAsyncEnumerableNodeCase() is { } asyncFunction
+                ? CallFunction(asyncFunction, incomingTypeTargetingEdge, await: false, maybeReference)
                 : asyncEnumerableNodeCodeGenerator.Generate(code, node, asyncEnumerableNode, sync: sync, reference: maybeReference);
 
-        (ITypeNodeFunction Function, ITypeSymbol ReturnType)? GetSyncToAsyncForAsyncEnumerableNodeCase() =>
-            sync && node is { Outgoing: [{ TargetAsNode: ConcreteAsyncEnumerableNode }], AsyncFunction: { AsyncReturnType: {} asyncReturnType } asyncFunction}
-                ? (asyncFunction, asyncReturnType)
+        ITypeNodeFunction? GetSyncToAsyncForAsyncEnumerableNodeCase() =>
+            sync && node is { Outgoing: [{ TargetAsNode: ConcreteAsyncEnumerableNode }], AsyncFunction: {} asyncFunction}
+                ? asyncFunction
                 : null;
 
-        string CallFunction(ITypeNodeFunction function, string prefix, bool await, string? maybeReference)
+        string CallFunction(ITypeNodeFunction function, ITypeTargetingEdge edge, bool await, string? maybeReference)
         {
             var resultReference = maybeReference ?? referenceGenerator.Generate(function.RootNode.Type);
             var maybeAwait = await
@@ -151,8 +165,8 @@ internal sealed class ConcreteNodeCodeGeneratorDispatcher(
                 : " ";
             var leftSide = maybeReference is not null
                 ? resultReference
-                : $"{prefix} {resultReference}";
-            code.AppendLine($"{leftSide} = {maybeAwait}{functionUtility.GenerateFunctionCall(function, doScopedInstance: true, doScopeRoot: true)};");
+                : $"{edge.GetReturnedTypeForCall(function)} {resultReference}";
+            code.AppendLine($"{leftSide} = {maybeAwait}{functionUtility.GenerateFunctionCall(function, edge, doScopedInstance: true, doScopeRoot: true)};");
             return resultReference;
         }
         

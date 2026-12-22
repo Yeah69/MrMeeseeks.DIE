@@ -35,14 +35,13 @@ internal sealed class ConcreteFunctorNode : ConcreteNodeBase
         ConcreteFunctorNodeData data,
 
         // dependencies
-        TypeNodeManager typeNodeManager,
-        Func<IConcreteNode, TypeNode, TypeEdge> typeEdgeFactory)
+        TypeEdge.Factory typeEdgeFactory)
     {
         Data = data;
 
-        FunctorParameterTypes = data.Type.TypeArguments.Take(data.Type.TypeArguments.Length - 1).ToArray();
+        FunctorParameterTypes = [.. data.Type.TypeArguments.Take(data.Type.TypeArguments.Length - 1)];
         var returnedType = data.Type.TypeArguments.Last();
-        ReturnedElement = typeEdgeFactory(this, typeNodeManager.GetOrAddNode(returnedType));
+        ReturnedElement = typeEdgeFactory.Create(this, returnedType);
     }
     internal ConcreteFunctorNodeData Data { get; }
     internal IReadOnlyList<ITypeSymbol> FunctorParameterTypes { get; }

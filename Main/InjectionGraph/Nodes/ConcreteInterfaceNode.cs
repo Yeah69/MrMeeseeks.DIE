@@ -34,8 +34,7 @@ internal sealed class ConcreteInterfaceNodeManager(Func<ConcreteInterfaceNodeDat
 internal sealed class ConcreteInterfaceNode : ConcreteNodeBase
 {
     private readonly IdRegister _idRegister;
-    private readonly TypeNodeManager _typeNodeManager;
-    private readonly Func<IConcreteNode, TypeNode, TypeEdge> _typeEdgeFactory;
+    private readonly TypeEdge.Factory _typeEdgeFactory;
     private readonly Dictionary<int, InnerCaseIdResponse.Success> _currentChainCaseToNextChainCase = [];
     private readonly Dictionary<ScopeNodeContext, InnerCaseIdResponse.Success> _scopeNodeToNextCase = [];
     private readonly Dictionary<(ScopeNodeContext Node, ITypeSymbol KeyType, object KeyObject), InnerCaseIdResponse.Success> _keyToNextChainCase = [];
@@ -47,11 +46,9 @@ internal sealed class ConcreteInterfaceNode : ConcreteNodeBase
 
         // dependencies
         IdRegister idRegister,
-        TypeNodeManager typeNodeManager,
-        Func<IConcreteNode, TypeNode, TypeEdge> typeEdgeFactory)
+        TypeEdge.Factory typeEdgeFactory)
     {
         _idRegister = idRegister;
-        _typeNodeManager = typeNodeManager;
         _typeEdgeFactory = typeEdgeFactory;
         Data = data;
         Number = idRegister.GetOutwardFacingTypeId(data.Interface);
@@ -243,7 +240,7 @@ internal sealed class ConcreteInterfaceNode : ConcreteNodeBase
                 return new InnerCaseIdResponse.Success(foundEdge, nextChainCase, typeCase);
                     
             var type = _idRegister.GetTypeOfTypeCase(typeCase);
-            var typeEdge = _typeEdgeFactory(this, _typeNodeManager.GetOrAddNode(type));
+            var typeEdge = _typeEdgeFactory.Create(this, type);
             _typeCaseToEdge[typeCase] = typeEdge;
 
             return new InnerCaseIdResponse.Success(typeEdge, nextChainCase, typeCase);

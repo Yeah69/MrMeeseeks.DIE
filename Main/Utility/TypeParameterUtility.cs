@@ -112,7 +112,7 @@ internal sealed class TypeParameterUtility : IContainerInstance
 
         Inner(baseType);
 
-        return collectedTypeParameterSymbols.ToList();
+        return [.. collectedTypeParameterSymbols];
 
         void Inner(ITypeSymbol type)
         {

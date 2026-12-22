@@ -73,7 +73,7 @@ internal sealed class ConcreteImplementationNode : ConcreteNodeBase
         TypeNodeManager typeNodeManager,
         IdRegister idRegister,
         TypeSymbolUtility typeSymbolUtility,
-        Func<IConcreteNode, TypeNode, TypeEdge> typeEdgeFactory)
+        TypeEdge.Factory typeEdgeFactory)
     {
         _idRegister = idRegister;
         _typeSymbolUtility = typeSymbolUtility;
@@ -82,14 +82,14 @@ internal sealed class ConcreteImplementationNode : ConcreteNodeBase
         var constructorParameters = data.Constructor.Parameters
             .Select(p => new Dependency(
                 p.Name,
-                typeEdgeFactory(this, typeNodeManager.GetOrAddNode(p.Type)),
+                typeEdgeFactory.Create(this, p.Type),
                 p.Locations.FirstOrDefault() ?? Location.None,
                 p.Type));
         ConstructorParameters = [..constructorParameters];
         var objectInitializerAssignments = data.ObjectInitializerProperties
             .Select(p => new Dependency(
                 p.Name, 
-                typeEdgeFactory(this, typeNodeManager.GetOrAddNode(p.Type)),
+                typeEdgeFactory.Create(this, p.Type),
                 p.Locations.FirstOrDefault() ?? Location.None,
                 p.Type));
         ObjectInitializerAssignments = [..objectInitializerAssignments];
@@ -98,7 +98,7 @@ internal sealed class ConcreteImplementationNode : ConcreteNodeBase
             var initializerParameters = initializer.Method.Parameters
                 .Select(p => new Dependency(
                     p.Name,
-                    typeEdgeFactory(this, typeNodeManager.GetOrAddNode(p.Type)),
+                    typeEdgeFactory.Create(this, p.Type),
                     p.Locations.FirstOrDefault() ?? Location.None,
                     p.Type));
             InitializerParameters = [..initializerParameters];

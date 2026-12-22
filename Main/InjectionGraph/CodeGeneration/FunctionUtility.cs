@@ -1,4 +1,5 @@
 using Microsoft.CodeAnalysis.CSharp;
+using MrMeeseeks.DIE.InjectionGraph.Edges;
 using MrMeeseeks.DIE.MsContainer;
 using MrMeeseeks.SourceGeneratorUtility;
 using MrMeeseeks.SourceGeneratorUtility.Extensions;
@@ -44,9 +45,12 @@ internal sealed class FunctionUtility(
             ? wellKnownTypes.ValueTask1.Construct(syncReturnType)
             : wellKnownTypes.Task1.Construct(syncReturnType);
     
-    internal string GenerateFunctionCall(IFunction function, bool doScopedInstance, bool doScopeRoot)
+    internal string GenerateFunctionCall(IFunction function, ITypeTargetingEdge edge, bool doScopedInstance, bool doScopeRoot) => 
+        GenerateFunctionCall(function, edge.TypeParametersForCall, doScopedInstance, doScopeRoot);
+
+    internal string GenerateFunctionCall(IFunction function, IReadOnlyList<ITypeParameterSymbol> typeParameterSymbols, bool doScopedInstance, bool doScopeRoot)
     {
-        var typeParameters = function.TypeParameters switch
+        var typeParameters = typeParameterSymbols switch
         {
             [] => "",
             [..] tp => $"<{string.Join(", ", tp.Select(p => p.Name))}>"

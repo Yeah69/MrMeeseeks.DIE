@@ -1,6 +1,4 @@
-﻿using System.Diagnostics.CodeAnalysis;
-
-namespace MrMeeseeks.DIE.InjectionGraph.Nodes;
+﻿namespace MrMeeseeks.DIE.InjectionGraph.Nodes;
 
 internal closed class ConcreteNodeManagerBase<TData, TConcreteNode>(Func<TData, TConcreteNode> factory)
 {
@@ -16,8 +14,4 @@ internal closed class ConcreteNodeManagerBase<TData, TConcreteNode>(Func<TData, 
         _nodes[data] = node;
         return node;
     }
-    
-    internal bool TryGetNode(TData data, [NotNullWhen(true)] out TConcreteNode? node) => _nodes.TryGetValue(data, out node);
-    internal void RemoveNode(TData data) =>
-        _nodes.Remove(data);
 }

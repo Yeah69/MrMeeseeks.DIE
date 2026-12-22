@@ -45,11 +45,10 @@ internal sealed class ConcreteEntryFunctionNode : ConcreteNodeBase
         ConcreteEntryFunctionNodeData data,
 
         // dependencies
-        TypeNodeManager typeNodeManager,
-        Func<IConcreteNode, TypeNode, TypeEdge> typeEdgeFactory)
+        TypeEdge.Factory typeEdgeFactory)
     {
         Data = data;
-        ReturnType = typeEdgeFactory(this, typeNodeManager.GetOrAddNode(data.ReturnType));
+        ReturnType = typeEdgeFactory.Create(this, data.ReturnType);
     }
 
     public TypeEdge ReturnType { get; }

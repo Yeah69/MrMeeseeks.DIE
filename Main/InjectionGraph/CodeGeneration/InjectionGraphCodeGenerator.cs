@@ -11,6 +11,7 @@ internal sealed class InjectionGraphCodeGenerator(
     ContainerInfo containerInfo,
     ConcreteFunctorNodeManager concreteFunctorNodeManager,
     ConcreteEntryFunctionNodeManager concreteEntryFunctionNodeManager,
+    ConcretePrivateFunctionNodeManager concretePrivateFunctionNodeManager,
     InjectionGraphBuilder injectionGraphBuilder,
     InjectionNodeGenerator injectionNodeGenerator,
     ScopeNodeBaseCodeGenerator scopeNodeBaseCodeGenerator,
@@ -88,11 +89,12 @@ internal sealed class InjectionGraphCodeGenerator(
         
         scopeNodeBaseCodeGenerator.GenerateScopedInstanceFunctions(_code, scopeNodeManager.ContainerScopeNode, Constants.ThisKeyword);
 
-        var typesGettingFunctorEntry = concreteFunctorNodeManager.AllNodes
-            .Select(n => n.ReturnedElement.Target)
+        var typeEdgesGettingFunctorEntry = concreteFunctorNodeManager.AllNodes
+            .Select(n => n.ReturnedElement)
             .Distinct();
-        foreach (var typeNode in typesGettingFunctorEntry)
+        foreach (var typeEdge in typeEdgesGettingFunctorEntry)
         {
+            var typeNode = typeEdge.Target;
             var function = functorEntryFunctionFactory(typeNode.Type);
             var functionName = functionUtility.GetName(function);
             _code.AppendLine(
@@ -101,15 +103,15 @@ internal sealed class InjectionGraphCodeGenerator(
                   {
                   """);
             if (typeNode.SyncFunction is { } nextFunction)
-                _code.AppendLine($"return {functionUtility.GenerateFunctionCall(nextFunction, doScopedInstance: true, doScopeRoot: true)};");
+                _code.AppendLine($"return {functionUtility.GenerateFunctionCall(nextFunction, typeEdge, doScopedInstance: true, doScopeRoot: true)};");
             else if (typeSymbolUtility.IsTaskType(typeNode.Type) && typeNode.OutgoingConcreteEdges is [{ Target: ConcreteTaskNode { InnerEdge.Target.AsyncFunction: {} nextFunction0 } }])
             {
                 if (CustomSymbolEqualityComparer.Default.Equals(typeNode.Type.OriginalDefinition, nextFunction0.AsyncReturnType?.OriginalDefinition))
-                    _code.AppendLine($"return {functionUtility.GenerateFunctionCall(nextFunction0, doScopedInstance: true, doScopeRoot: true)};");
+                    _code.AppendLine($"return {functionUtility.GenerateFunctionCall(nextFunction0, typeEdge, doScopedInstance: true, doScopeRoot: true)};");
                 else if (CustomSymbolEqualityComparer.Default.Equals(wellKnownTypes.ValueTask1, nextFunction0.AsyncReturnType?.OriginalDefinition))
-                    _code.AppendLine($"return {functionUtility.GenerateFunctionCall(nextFunction0, doScopedInstance: true, doScopeRoot: true)}.AsTask();");
+                    _code.AppendLine($"return {functionUtility.GenerateFunctionCall(nextFunction0, typeEdge, doScopedInstance: true, doScopeRoot: true)}.AsTask();");
                 else if (CustomSymbolEqualityComparer.Default.Equals(wellKnownTypes.Task1, nextFunction0.AsyncReturnType?.OriginalDefinition))
-                    _code.AppendLine($"return new {typeNode.Type.FullName()}({functionUtility.GenerateFunctionCall(nextFunction0, doScopedInstance: true, doScopeRoot: true)});");
+                    _code.AppendLine($"return new {typeNode.Type.FullName()}({functionUtility.GenerateFunctionCall(nextFunction0, typeEdge, doScopedInstance: true, doScopeRoot: true)});");
             }
             else
                 _code.AppendLine($"throw new Exception(\"No function found for type {typeNode.Type.FullName()} during code generation.\");");
@@ -118,23 +120,32 @@ internal sealed class InjectionGraphCodeGenerator(
             sharedNameRegistry.AddEntryFunctionsForFunctorsMapping(typeNode.Type, functionName);
         }
 
-        foreach (var function in injectionGraphBuilder.Functions)
+        foreach (var functionNode in concretePrivateFunctionNodeManager.AllNodes)
         {
-            _code.AppendLine(
-                $$"""
-                  {{functionUtility.GenerateHeader(function)}}
-                  {
-                  """);
+            if (functionNode.ReturnType.Target.SyncFunction is {} syncFunction)
+                GenerateFunction(syncFunction, functionNode.ReturnType);
+            if (functionNode.ReturnType.Target.AsyncFunction is {} asyncFunction)
+                GenerateFunction(asyncFunction, functionNode.ReturnType);
+            continue;
             
-            var rootNode = function.RootNode;
+            void GenerateFunction(ITypeNodeFunction function, ITypeTargetingEdge edge)
+            {
+                _code.AppendLine(
+                    $$"""
+                      {{functionUtility.GenerateHeader(function)}}
+                      {
+                      """);
+            
+                var rootNode = function.RootNode;
 
-            scopeNodeBaseCodeGenerator.GenerateScopeRootEntry(_code, rootNode, sync: function.Sync);
-            scopeNodeBaseCodeGenerator.GenerateScopedInstanceEntry(_code, rootNode, sync: function.Sync);
+                scopeNodeBaseCodeGenerator.GenerateScopeRootEntry(_code, rootNode, sync: function.Sync);
+                scopeNodeBaseCodeGenerator.GenerateScopedInstanceEntry(_code, rootNode, sync: function.Sync);
 
-            var rootReference = injectionNodeGenerator.GenerateForInjectionNode(_code, rootNode, sync: function.Sync);
-            if (!rootNode.OutgoingConcreteEdges.Any(e => e.Target is ConcreteEnumerableNodeBase))
-                _code.AppendLine($"return {rootReference};");
-            _code.AppendLine("}");
+                var rootReference = injectionNodeGenerator.GenerateForInjectionNode(_code, rootNode, edge, sync: function.Sync);
+                if (!rootNode.OutgoingConcreteEdges.Any(e => e.Target is ConcreteEnumerableNodeBase))
+                    _code.AppendLine($"return {rootReference};");
+                _code.AppendLine("}");
+            }
         }
 
         var entryCreateFunctionsMap = concreteEntryFunctionNodeManager.AllNodes
@@ -157,7 +168,7 @@ internal sealed class InjectionGraphCodeGenerator(
                       {
                       {{contextGenerator.FullNameAndParameterName}} = {{contextGenerator.GenerateInstanceCreation(overrideInstanceCreation: $"new {overridesName}({overridesAssignment})", outwardFacingTypeNumber: "0", caseNumber: "0", key: "null", containerNode: Constants.ThisKeyword, transientScopeNode: Constants.ThisKeyword, scopeNode: Constants.ThisKeyword, scopeNodeName: $"\"{containerInfo.Name}\"")}};
                       """);
-                var reference = injectionNodeGenerator.CallFunctionOrGenerateForInjectionNode(_code, entryFunctionNode.ReturnType.Target, entryFunctionNode.ReturnType.Source, sync: true);
+                var reference = injectionNodeGenerator.CallFunctionOrGenerateForInjectionNode(_code, entryFunctionNode.ReturnType, sync: true);
                 _code.AppendLine($"return {reference};");
                 _code.AppendLine("}");
                 

@@ -2,13 +2,12 @@
 using MrMeeseeks.DIE.Configuration;
 using MrMeeseeks.DIE.InjectionGraph.Edges;
 using MrMeeseeks.DIE.MsContainer;
-using MrMeeseeks.SourceGeneratorUtility;
 
 namespace MrMeeseeks.DIE.InjectionGraph.Nodes;
 
 internal sealed class TypeNodeManager : IContainerInstance
 {
-    private readonly Dictionary<ITypeSymbol, TypeNode> _nodes = new(CustomSymbolEqualityComparer.IncludeNullability);
+    private readonly Dictionary<ITypeSymbol, TypeNode> _nodes = new(ConcreteNodeDataSymbolEqualityComparer.IncludeNullability);
     private readonly Func<ITypeSymbol,TypeNode> _factory;
 
     internal TypeNodeManager(Func<ITypeSymbol, TypeNode> factory) => _factory = factory;
@@ -23,15 +22,13 @@ internal sealed class TypeNodeManager : IContainerInstance
         _nodes[type] = node;
         return node;
     }
-    
-    internal bool TryGetNode(ITypeSymbol type, [NotNullWhen(true)] out TypeNode? node) => _nodes.TryGetValue(type, out node);
 }
 
 internal sealed class TypeNode(ITypeSymbol type) : INode
 {
     private readonly List<TypeEdge> _incomingTypeEdges = [];
     private readonly List<TypeTypeEdge> _incomingTypeTypeEdges = [];
-    private readonly List<ConcreteEdge> _outgoingConcreteEdges = [];
+    private readonly List<ConcreteTargetingEdge> _outgoingConcreteEdges = [];
     private readonly Dictionary<ScopeNodeContext, (HashSet<ScopeNodeContext> PreviousScopeNodeContexts, TypeTypeEdge? ScopeRootTypeTypeEdge)> _scopeRootConfiguration = [];
     private readonly Dictionary<ScopeNodeContext, (HashSet<ScopeNodeContext> PreviousScopeNodeContexts, TypeTypeEdge? ScopeRootTypeTypeEdge)> _syncScopeRootConfiguration = [];
     private readonly Dictionary<ScopeNodeContext, (HashSet<ScopeNodeContext> PreviousScopeNodeContexts, TypeTypeEdge? ScopeRootTypeTypeEdge)> _asyncScopeRootConfiguration = [];
@@ -47,8 +44,8 @@ internal sealed class TypeNode(ITypeSymbol type) : INode
     internal IReadOnlyList<IEdge> Outgoing => ScopeRootConcreteEdge is null 
         ? OutgoingConcreteEdges 
         : [..OutgoingConcreteEdges, .._scopeRootConfiguration.Values.Select(c => c.ScopeRootTypeTypeEdge).OfType<TypeTypeEdge>()];
-    internal IReadOnlyList<ConcreteEdge> OutgoingConcreteEdges => _outgoingConcreteEdges;
-    internal ConcreteEdge? ScopeRootConcreteEdge { get; set; }
+    internal IReadOnlyList<ConcreteTargetingEdge> OutgoingConcreteEdges => _outgoingConcreteEdges;
+    internal ConcreteTargetingEdge? ScopeRootConcreteEdge { get; set; }
     /// <summary>
     /// Use scope root context (key) on all current contexts (value collection).
     /// </summary>
@@ -74,18 +71,18 @@ internal sealed class TypeNode(ITypeSymbol type) : INode
         _incomingTypeEdges.Add(edge);
     internal void AddIncomingTypeTypeEdge(TypeTypeEdge edge) => 
         _incomingTypeTypeEdges.Add(edge);
-    internal void AddRegularOutgoing(ConcreteEdge edge) =>
+    internal void AddRegularOutgoing(ConcreteTargetingEdge edge) =>
         _outgoingConcreteEdges.Add(edge);
     public void RemoveEdge(IEdge edge)
     {
         if (edge is TypeEdge typeEdge)
             _incomingTypeEdges.Remove(typeEdge);
-        else if (edge is ConcreteEdge concreteEdge)
+        else if (edge is ConcreteTargetingEdge concreteEdge)
             _outgoingConcreteEdges.Remove(concreteEdge);
     }
     internal EdgeContext? ContainsOutgoingEdgeFor(EdgeContext context) => 
         _outgoingConcreteEdges.SelectMany(edge => edge.Contexts).FirstOrDefault(existing => existing.Equals(context));
-    internal bool TryGetOutgoingEdgeFor(IConcreteNode concreteNode, [NotNullWhen(true)] out ConcreteEdge? edge)
+    internal bool TryGetOutgoingEdgeFor(IConcreteNode concreteNode, [NotNullWhen(true)] out ConcreteTargetingEdge? edge)
     {
         foreach (var e in _outgoingConcreteEdges.Where(e => Equals(e.Target, concreteNode)))
         {
@@ -144,7 +141,7 @@ internal sealed class TypeNode(ITypeSymbol type) : INode
 
         return;
 
-        bool Predicate<T>(ScopeNodeContext scopeNodeContext) where T : ConcreteEdge => Outgoing
+        bool Predicate<T>(ScopeNodeContext scopeNodeContext) where T : ConcreteTargetingEdge => Outgoing
             .OfType<T>()
             .Any(e => e.Contexts.Any(c => Equals(c.ScopeNode, scopeNodeContext)));
     }

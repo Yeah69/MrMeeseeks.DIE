@@ -36,14 +36,13 @@ internal sealed class ConcreteKeyValuePairNode : ConcreteNodeBase
         ConcreteKeyValuePairNodeData data,
 
         // dependencies
-        TypeNodeManager typeNodeManager,
-        Func<IConcreteNode, TypeNode, TypeEdge> typeEdgeFactory)
+        TypeEdge.Factory typeEdgeFactory)
     {
         Data = data;
         if (data.KeyValuePairType is not { TypeArguments: [var keyType, var valueType] })
             throw new InvalidOperationException("KeyValuePair type must have exactly two type arguments.");
         KeyType = keyType;
-        ValueEdge = typeEdgeFactory(this, typeNodeManager.GetOrAddNode(valueType));
+        ValueEdge = typeEdgeFactory.Create(this, valueType);
     }
 
     public ITypeSymbol KeyType { get; }

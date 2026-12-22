@@ -13,7 +13,6 @@ internal sealed record ResolutionStep(TypeNode Current, EdgeContext Context, Loc
 
 internal interface IInjectionGraphBuilder
 {
-    IReadOnlyList<ITypeNodeFunction> Functions { get; }
     void BuildForRootType(
         ITypeSymbol type, 
         string entryFunctionName, 
@@ -29,6 +28,7 @@ internal sealed class InjectionGraphBuilder(
     InjectionGraphBuilderResolutionSteps resolutionSteps,
     TypeNodeManager typeNodeManager,
     ConcreteEntryFunctionNodeManager concreteEntryFunctionNodeManager,
+    ConcretePrivateFunctionNodeManager concretePrivateFunctionNodeManager,
     ConcreteFunctorNodeManager concreteFunctorNodeManager,
     OverrideContextManager overrideContextManager,
     ScopeNodeContext.Container containerScopeNodeContext,
@@ -42,15 +42,12 @@ internal sealed class InjectionGraphBuilder(
     LocalDiagLogger localDiagLogger,
     Func<TypeNode, bool, TypeNodeFunction> functionFactory,
     Func<TypeNode, IConcreteNode, ConcreteAsyncEdge> concreteAsyncEdgeFactory,
-    Func<(TypeNode, TypeNode), TypeTypeEdge> typeTypeEdgeFactory,
+    TypeTypeEdge.Factory typeTypeEdgeFactory,
     WellKnownTypes wellKnownTypes,
     WellKnownTypesCollections wellKnownTypesCollections)
     : IInjectionGraphBuilder, IContainerInstance
 {
-    private readonly List<ITypeNodeFunction> _functions = [];
     private ImmutableHashSet<int> _asyncResolutionIds = [];
-
-    public IReadOnlyList<ITypeNodeFunction> Functions => _functions;
 
     public void BuildForRootType(
         ITypeSymbol rootType, 
@@ -176,8 +173,7 @@ internal sealed class InjectionGraphBuilder(
                 TypeTypeEdge? scopeRootTypeTypeEdge = null;
                 if (scopeNode.Type is { } scopeType)
                 {
-                    var scopeRootTypeNode = typeNodeManager.GetOrAddNode(scopeType);
-                    scopeRootTypeTypeEdge = typeTypeEdgeFactory((typeNode, scopeRootTypeNode));
+                    (scopeRootTypeTypeEdge, var scopeRootTypeNode) = typeTypeEdgeFactory.Create(typeNode, scopeType);
                     scopeRootTypeTypeEdge.AddContext(edgeContextForScopeRoot);
                     queue.Enqueue(new (scopeRootTypeNode, edgeContextForScopeRoot, currentResolvedLocation));
                 }
@@ -286,8 +282,12 @@ internal sealed class InjectionGraphBuilder(
             if (concreteEntryFunctionNode.ReturnType is { Target: { } rootTypeNode })
             {
                 var function = functionFactory(rootTypeNode, true);
-                _functions.Add(function);
                 rootTypeNode.SyncFunction = function;
+                var concretePrivateFunctionNode = concretePrivateFunctionNodeManager.GetOrAddNode(new ConcretePrivateFunctionNodeData(rootTypeNode.Type));
+                foreach (var edgeContext in rootTypeNode.OutgoingConcreteEdges.SelectMany(e => e.Contexts).Distinct())
+                {
+                    concretePrivateFunctionNode.ConnectIfNotAlready(edgeContext);
+                }
             }
         }
 
@@ -298,11 +298,15 @@ internal sealed class InjectionGraphBuilder(
             if (sync && typedInjectionNode.SyncFunction is null || !sync && typedInjectionNode.AsyncFunction is null)
             {
                 var function = functionFactory(typedInjectionNode, sync);
-                _functions.Add(function);
                 if (sync)
                     typedInjectionNode.SyncFunction = function;
                 else
                     typedInjectionNode.AsyncFunction = function;
+            }
+            var concretePrivateFunctionNode = concretePrivateFunctionNodeManager.GetOrAddNode(new ConcretePrivateFunctionNodeData(typedInjectionNode.Type));
+            foreach (var edgeContext in typedInjectionNode.OutgoingConcreteEdges.SelectMany(e => e.Contexts).Distinct())
+            {
+                concretePrivateFunctionNode.ConnectIfNotAlready(edgeContext);
             }
         }
     }

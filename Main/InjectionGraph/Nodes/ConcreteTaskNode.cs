@@ -36,17 +36,13 @@ internal sealed class ConcreteTaskNode : ConcreteNodeBase
         ConcreteTaskNodeData data,
 
         // dependencies
-        TypeNodeManager typeNodeManager,
-        Func<IConcreteNode, TypeNode, TypeEdge> typeEdgeFactory)
+        TypeEdge.Factory typeEdgeFactory)
     {
         Data = data;
         if (data.TaskType is not { TypeArguments: [var innerType] })
             throw new InvalidOperationException("KeyValuePair type must have exactly two type arguments.");
-        InnerType = innerType;
-        InnerEdge = typeEdgeFactory(this, typeNodeManager.GetOrAddNode(innerType));
+        InnerEdge = typeEdgeFactory.Create(this, innerType);
     }
-
-    public ITypeSymbol InnerType { get; }
 
     public TypeEdge InnerEdge { get; }
     

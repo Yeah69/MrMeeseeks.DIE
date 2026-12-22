@@ -2,11 +2,11 @@
 
 namespace MrMeeseeks.DIE.InjectionGraph.Edges;
 
-internal closed class ConcreteEdge(TypeNode source, IConcreteNode target, EdgeRegistry registry)
+internal closed class ConcreteTargetingEdge(TypeNode source, IConcreteNode target, EdgeRegistry registry)
     : EdgeBase<TypeNode, IConcreteNode>(source, target, registry);
 
 internal sealed class ConcreteSyncEdge(TypeNode source, IConcreteNode target, EdgeRegistry registry)
-    : ConcreteEdge(source, target, registry);
+    : ConcreteTargetingEdge(source, target, registry);
 
 internal sealed class ConcreteAsyncEdge(TypeNode source, IConcreteNode target, EdgeRegistry registry)
-    : ConcreteEdge(source, target, registry);
+    : ConcreteTargetingEdge(source, target, registry);
